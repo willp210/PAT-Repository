@@ -1,0 +1,43 @@
+# Generated output and local build caches
+build/
+out/
+.gradle/
+.kotlin/
+*.class
+
+# Editor and machine-specific configuration
+.idea/
+.vscode/
+*.iml
+local.properties
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files, logs, and editor backups
+*.tmp
+*.temp
+*.log
+*.swp
+*.swo
+*~
+tmp/
+temp/
+
+# Local credentials and signing material (never project configuration templates)
+.env
+.env.*
+!.env.example
+!.env.sample
+secrets/
+credentials/
+.aws/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+credentials.json
+service-account*.json
