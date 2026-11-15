@@ -1,0 +1,1 @@
+{"format":"pat.event","payload":{"record":{"contraryResponseIds":["contrary"],"hypothesisId":"hypothesis","limitations":"No diagnosis","rationale":"Review rationale","reviewerId":"fictional-reviewer","status":"INCONCLUSIVE","supportingResponseIds":["support"],"type":"review_hypothesis","uncertainty":"Unknown"},"type":"hypothesis_reviewed"},"version":"1"}

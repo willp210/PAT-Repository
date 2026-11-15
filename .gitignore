@@ -3,6 +3,7 @@ build/
 out/
 .gradle/
 .kotlin/
+.local-deps/
 *.class
 
 # Editor and machine-specific configuration

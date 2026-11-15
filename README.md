@@ -4,6 +4,11 @@ Pure Kotlin/JVM deterministic evidence-and-safety core. **Fictional profiles and
 synthetic assessment criteria only.** There is no Android application, approved
 VRS teaching content, flight-proficiency assessment, or educational efficacy claim.
 
+The Milestone 2 development branch adds a separately scoped, uncommitted first
+increment: [versioned codecs and dependency verification](storage-contract/README.md).
+It leaves the Milestone 1 domain sources, original test suite, and baseline tag intact.
+It does not implement persistent storage. The sections below describe Milestone 1.
+
 ## Scope implemented
 
 - Versioned objectives, questions, rubrics, explicit criterion/dimension results,

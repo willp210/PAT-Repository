@@ -1,0 +1,1 @@
+{"format":"pat.event","payload":{"designationId":"designation","id":"flag","learnerId":"fictional-a","reason":"Investigation only","responseId":"synthetic-response","target":{"criterionId":"synthetic-criterion","dimension":"APPLICATION","objective":{"id":"synthetic-objective","version":"1"}},"type":"safety_flag_raised","urgency":"HIGH_CONFIDENCE_CONCERN"},"version":"1"}
