@@ -4,10 +4,14 @@ Pure Kotlin/JVM deterministic evidence-and-safety core. **Fictional profiles and
 synthetic assessment criteria only.** There is no Android application, approved
 VRS teaching content, flight-proficiency assessment, or educational efficacy claim.
 
-The Milestone 2 development branch adds a separately scoped, uncommitted first
-increment: [versioned codecs and dependency verification](storage-contract/README.md).
-It leaves the Milestone 1 domain sources, original test suite, and baseline tag intact.
-It does not implement persistent storage. The sections below describe Milestone 1.
+The Milestone 2 development branch includes the reviewed
+[versioned codecs and dependency verification](storage-contract/README.md), plus
+the uncommitted Milestone 2B-1 [SQLite evidence journal](sqlite-journal/README.md).
+The latter provides explicit local creation/opening, atomic batches, checksum
+validation, and replay. Milestone 1 domain sources, tests, and baseline remain intact.
+The sections below describe the original Milestone 1 in-memory core; its persistence
+limitations do not describe the new SQLite implementation. See the journal document
+for its separate test command, limitations, and short-course design requirement.
 
 ## Scope implemented
 
