@@ -532,8 +532,128 @@ fun main(args: Array<String>) {
         rejects<IllegalStateException> { journal.batches() }
         rejects<IllegalStateException> { engine(journal).execute("register", learner) }
     }
+    processRecoveryTests(directory, ::test)
     println("SQLite journal tests: $passed passed, $failed failed. Fictional data only. Retained files: $directory")
     check(failed == 0) { "SQLite journal verification failed" }
 }
 
 private class SyntheticFailure : RuntimeException("Injected test failure")
+
+private val recoveryAt = start.plusSeconds(61 * 86400)
+private val recoveryCommand = Command.SubmitResponse(wrong.copy(
+    id = "interrupted-response", question = Revision("synthetic-recovery", 1),
+    familyId = "recovery-family", assistance = listOf(language)))
+
+/** Child-only entry point: no acknowledgement is emitted until execute returns. */
+object RecoveryWriter {
+    @JvmStatic fun main(args: Array<String>) {
+        require(args.size == 3)
+        val point = WritePoint.valueOf(args[1])
+        SQLiteJournal.open(Path.of(args[0])).use { journal ->
+            journal.fault = { reached ->
+                if (reached == point) {
+                    val signal = Path.of(args[2])
+                    val stagedSignal = signal.resolveSibling(signal.fileName.toString() + ".staged")
+                    Files.writeString(stagedSignal, "READY:$point")
+                    Files.move(stagedSignal, signal, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                    // The parent terminates this exact process. Never unwind/rollback here.
+                    while (true) Thread.sleep(1000)
+                }
+            }
+            EvidenceEngine(journal, LearningClock { recoveryAt }).execute("interrupted-command", recoveryCommand)
+            error("Unexpected acknowledgement: boundary was not reached")
+        }
+    }
+}
+
+private fun endpoint(path: Path): List<String> {
+    var result = emptyList<String>()
+    raw(path) { c -> c.createStatement().use { s ->
+        s.executeQuery("SELECT singleton, batch_count, last_event_sequence, hex(head_digest) FROM journal_head").use { r ->
+            check(r.next())
+            result = (1..4).map { r.getString(it) }
+            check(!r.next())
+        }
+    } }
+    return result
+}
+
+private fun processRecoveryTests(directory: Path, test: (String, () -> Unit) -> Unit) {
+    listOf(WritePoint.AFTER_INSERT, WritePoint.AFTER_HEAD, WritePoint.AFTER_COMMIT).forEach { point ->
+        test("actual writer termination at $point preserves and reconciles complete learning history") {
+            val path = directory.resolve("process-$point.sqlite")
+            val ready = directory.resolve("process-$point.ready")
+            val log = directory.resolve("process-$point.log")
+            val expected = history(InMemoryJournal(), 60)
+            val identity = SQLiteJournal.create(path, ClockMode.SIMULATED, "synthetic-recovery", start).use {
+                check(history(it, 60).batches() == expected.batches())
+                it.identity
+            }
+            val beforeHead = endpoint(path)
+            val expectedBatch = EvidenceEngine.replay(expected.batches(), LearningClock { recoveryAt })
+                .execute("interrupted-command", recoveryCommand)
+            val full = expected.batches() + expectedBatch
+            val child = ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                "-cp", System.getProperty("java.class.path"), "pat.storage.RecoveryWriter",
+                path.toString(), point.name, ready.toString()
+            ).redirectErrorStream(true).redirectOutput(log.toFile()).start()
+            try {
+                val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30)
+                while (!Files.exists(ready) && child.isAlive && System.nanoTime() < deadline) Thread.sleep(20)
+                check(Files.exists(ready) && child.isAlive) { "Child did not reach $point; see $log" }
+                check(Files.readString(ready) == "READY:$point")
+                // AFTER_COMMIT hook is reached only after SQL COMMIT returns; a separate
+                // reader additionally proves the committed batch is externally visible.
+                if (point == WritePoint.AFTER_COMMIT) {
+                    SQLiteJournal.open(path).use { check(it.batches() == full && it.identity == identity) }
+                }
+                child.destroyForcibly()
+                check(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) { "Child termination timed out" }
+                check(child.exitValue() != 0)
+            } finally {
+                if (child.isAlive) {
+                    child.destroyForcibly()
+                    check(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) { "Child cleanup timed out" }
+                }
+            }
+            SQLiteJournal.open(path).use { journal ->
+                check(journal.identity == identity)
+                val committed = point == WritePoint.AFTER_COMMIT
+                check(journal.batches() == if (committed) full else expected.batches())
+                if (!committed) check(endpoint(path) == beforeHead)
+                val recoveredHead = endpoint(path)
+                val retry = EvidenceEngine(journal, LearningClock { recoveryAt }).execute("interrupted-command", recoveryCommand)
+                check(retry == expectedBatch && journal.batches() == full)
+                if (committed) check(endpoint(path) == recoveredHead)
+                val afterRetry = endpoint(path)
+                check(journal.transact("interrupted-command", recoveryCommand, start) { error("Duplicate callback") } == expectedBatch)
+                rejects<IllegalArgumentException> {
+                    journal.transact("interrupted-command", recoveryCommand.copy(response = recoveryCommand.response.copy(answer = "Conflicting synthetic answer")), recoveryAt) { error("Conflict callback") }
+                }
+                check(journal.batches() == full && endpoint(path) == afterRetry)
+                val actual = EvidenceEngine.replay(journal.batches(), LearningClock { recoveryAt })
+                val reference = EvidenceEngine.replay(full, LearningClock { recoveryAt })
+                check(actual.history() == reference.history())
+                check(actual.history().map { it.sequence } == (1L..actual.history().size.toLong()).toList())
+                check(actual.assistanceHistory("wrong") == expected.assistanceHistory("wrong"))
+                check(actual.evidence("wrong") == expected.evidence("wrong"))
+                check(actual.evidence("wrong").single().languageAssisted)
+                check(!actual.evidence("wrong").single().independentAssessment)
+                check(actual.evidence("improved") == expected.evidence("improved"))
+                check(actual.evidence("improved").single().eligibleIndependentSuccess)
+                check(actual.episodeHistory("episode") == expected.episodeHistory("episode"))
+                check(actual.episodeHistory("episode").count { it.event is Event.InterventionRecorded } == 3)
+                check(actual.outstandingFollowUps().isEmpty())
+                check(actual.safetyConcerns(pendingOnly = true) == reference.safetyConcerns(pendingOnly = true))
+                check(actual.safetyConcerns(pendingOnly = true).size == 2)
+                check(actual.evidence("interrupted-response").single().languageAssisted)
+                check(!actual.evidence("interrupted-response").single().independentAssessment)
+                check(actual.batches().last().occurredAt == recoveryAt)
+                check(afterRetry[1].toLong() == full.size.toLong())
+                check(afterRetry[2].toLong() == actual.history().size.toLong())
+            }
+            SQLiteJournal.open(path).use { check(it.batches() == full && it.identity == identity) }
+        }
+    }
+}
